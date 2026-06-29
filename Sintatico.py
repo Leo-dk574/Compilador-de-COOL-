@@ -1,5 +1,6 @@
 import Lexico
 import SintaticoExpr
+import Bril.AST as AST  # <-- Import da AST
 
 from Semantico.Descritor import TabelaDescritores
 from Semantico.Ambiente import Ambiente
@@ -77,49 +78,49 @@ def sintaticoFeature(token, ambienteClasse, Classe):
     global PASSO
     if token["tipo"] != "ID":
         mensagemErro(token, "ID")
-        return True, token
+        return True, token, None # <-- Modificado para retornar None (AST)
     
     nomeFeature = token["valor"]
     token = Lexico.lexico()
     
     if token["valor"] == "(": 
         erro, token, parametros = sintaticoFormal()
-        if erro: return True, token
+        if erro: return True, token, None
         
         token = Lexico.lexico()
         if token["valor"] != ":":
             mensagemErro(token, ":")
-            return True, token
+            return True, token, None
             
         token = Lexico.lexico()
         if token["tipo"] != "TYPE":
             mensagemErro(token, "TYPE")
-            return True, token
+            return True, token, None
         tipo_retorno = token["valor"]
 
         if PASSO == 1:
             if Classe.buscarMetodoLocal(nomeFeature) is not None:
                 print(f"Erro Semântico: Método '{nomeFeature}' já declarado.")
-                return True, token
+                return True, token, None
             Classe.addMetodo(nomeFeature, tipo_retorno, list(parametros.values()))
             
             token = Lexico.lexico()
             if token["valor"] != "{":
                 mensagemErro(token, "{")
-                return True, token
+                return True, token, None
                 
             profundidade = 1
             while profundidade > 0:
                 token = Lexico.lexico()
-                if token["tipo"] == "EOF": return True, token
+                if token["tipo"] == "EOF": return True, token, None
                 if token["valor"] == "{": profundidade += 1
                 elif token["valor"] == "}": profundidade -= 1
                 
             token = Lexico.lexico() 
             if token["valor"] != ";":
                 mensagemErro(token, ";")
-                return True, token
-            return False, token
+                return True, token, None
+            return False, token, None
             
         else:
             token = Lexico.lexico() 
@@ -127,36 +128,40 @@ def sintaticoFeature(token, ambienteClasse, Classe):
             for nome_param, tipo_param in parametros.items():
                 ambiente.addVariavel(nome_param, tipo_param)
 
-            erro, token, tipo_expr = SintaticoExpr.sintaticoExpr(ambiente)
-            if erro: return True, token
+            # <-- Modificado: Recebe 4 retornos (incluindo no_expr)
+            erro, token, tipo_expr, no_expr = SintaticoExpr.sintaticoExpr(ambiente)
+            if erro: return True, token, None
 
             if not SintaticoExpr.eh_subtipo(tipo_expr, tipo_retorno, ambiente):
                 print(f"Erro Semântico: Método '{nomeFeature}' retornou '{tipo_expr}', mas prometeu um subtipo de '{tipo_retorno}'.")
-                return True, token
+                return True, token, None
 
             token = Lexico.lexico() 
             if token["valor"] != "}":
                 mensagemErro(token, "}")
-                return True, token
+                return True, token, None
             
             token = Lexico.lexico()
             if token["valor"] != ";":
                 mensagemErro(token, ";")
-                return True, token
+                return True, token, None
 
-            return False, token
+            # <-- Modificado: Constrói e retorna o nó do método
+            lista_params = list(parametros.items()) 
+            no_metodo = AST.NoMetodo(nomeFeature, lista_params, tipo_retorno, no_expr)
+            return False, token, no_metodo
 
     elif token["valor"] == ":": 
         token = Lexico.lexico()
         if token["tipo"] != "TYPE":
             mensagemErro(token, "TYPE")
-            return True, token
+            return True, token, None
         tipo_atributo = token["valor"]
 
         if PASSO == 1:
             if Classe.buscarAtribLocal(nomeFeature) is not None:
                 print(f"Erro Semântico: Atributo '{nomeFeature}' já definido.")
-                return True, token
+                return True, token, None
             Classe.addAtrib(nomeFeature, tipo_atributo)
 
             if Lexico.peek()["valor"] == "<-":
@@ -173,53 +178,54 @@ def sintaticoFeature(token, ambienteClasse, Classe):
             token = Lexico.lexico() 
             if token["valor"] != ";":
                 mensagemErro(token, ";")
-                return True, token
-            return False, token
+                return True, token, None
+            return False, token, None
             
         else: 
             if nomeFeature == "self":
                 print(f"Erro Semântico: 'self' não pode ser nome de atributo.")
-                return True, token
+                return True, token, None
             
             if Classe.pai and descritor.buscarClasse(Classe.pai):
                 if descritor.buscarClasse(Classe.pai).buscarAtribPai(nomeFeature, descritor):
                     print(f"Erro Semântico: Atributo herdado '{nomeFeature}' não pode ser redefinido.")
-                    return True, token
+                    return True, token, None
 
             tipo_expr = tipo_atributo
+            no_init = None # <-- Modificado para tratar nó da expressão, se houver
             if Lexico.peek()["valor"] == "<-":
                 Lexico.lexico()
-                erro, token, tipo_expr = SintaticoExpr.sintaticoExpr(ambienteClasse)
-                if erro: return True, token
+                erro, token, tipo_expr, no_init = SintaticoExpr.sintaticoExpr(ambienteClasse)
+                if erro: return True, token, None
 
             if not SintaticoExpr.eh_subtipo(tipo_expr, tipo_atributo, ambienteClasse):
                 print(f"Erro Semântico: Atributo '{nomeFeature}' de tipo '{tipo_atributo}' recebeu inicialização inválida '{tipo_expr}'.")
-                return True, token
+                return True, token, None
             
             token = Lexico.lexico()
             if token["valor"] != ";":
                 mensagemErro(token, ";")
-                return True, token
-            return False, token
+                return True, token, None
+            return False, token, None
     else:
         mensagemErro(token, "( ou :")
-        return True, token
+        return True, token, None
 
 def sintaticoClass(token, ambientePai):
     global PASSO
     if token["valor"] != "class":
         mensagemErro(token, "class")
-        return True
+        return True, token, None
 
     token = Lexico.lexico()
     if token["tipo"] != "TYPE":
         mensagemErro(token, "TYPE")
-        return True
+        return True, token, None
     nomeClasse = token["valor"]
     
     if PASSO == 1 and nomeClasse in ["Object", "IO", "Int", "Bool", "String", "SELF_TYPE"]:
         print(f"Erro Semântico: Classe básica '{nomeClasse}' não pode ser redefinida.")
-        return True
+        return True, token, None
 
     token = Lexico.lexico()
     nomePai = "Object"
@@ -227,17 +233,17 @@ def sintaticoClass(token, ambientePai):
         token = Lexico.lexico()
         if token["tipo"] != "TYPE":
             mensagemErro(token, "TYPE")
-            return True
+            return True, token, None
         nomePai = token["valor"]
         if PASSO == 1 and nomePai in ["Int", "Bool", "String", "SELF_TYPE"]:
             print(f"Erro Semântico: Não é permitido herdar de '{nomePai}'.")
-            return True
+            return True, token, None
         token = Lexico.lexico()
 
     if PASSO == 1:
         if descritor.buscarClasse(nomeClasse) is not None:
             print(f"Erro Semântico: Classe '{nomeClasse}' redefinida.")
-            return True
+            return True, token, None
         novaClasse = descritor.addClasse(nomeClasse, nomePai)
     else:
         novaClasse = descritor.buscarClasse(nomeClasse)
@@ -261,18 +267,28 @@ def sintaticoClass(token, ambientePai):
 
     if token["valor"] != "{":
         mensagemErro(token, "{")
-        return True
+        return True, token, None
     
     token = Lexico.lexico()
+    nos_recursos = [] # <-- Modificado para guardar métodos
     while token["valor"] != "}":
-        erro, token = sintaticoFeature(token, ambiente, novaClasse)
-        if erro: return True
+        # <-- Modificado: Desempacota no_feature
+        erro, token, no_feature = sintaticoFeature(token, ambiente, novaClasse)
+        if erro: return True, token, None
         
+        if PASSO == 2 and no_feature is not None:
+            nos_recursos.append(no_feature)
+
         if token["valor"] != ";":
             mensagemErro(token, ";")
-            return True
+            return True, token, None
         token = Lexico.lexico()
-    return False
+        
+    if PASSO == 2:
+        no_classe = AST.NoClasse(nomeClasse, nomePai, nos_recursos)
+        return False, token, no_classe
+        
+    return False, token, None
 
 def sintaticoProgram():
     global PASSO
@@ -285,7 +301,8 @@ def sintaticoProgram():
     token = Lexico.lexico()
     erro = False
     while token["tipo"] != "EOF":
-        erro = sintaticoClass(token, ambiente_global)
+        # <-- Modificado: Desempacota no_classe (mesmo ignorando na Passagem 1)
+        erro, token, _ = sintaticoClass(token, ambiente_global)
         if erro: break
         token = Lexico.lexico()
         if token["valor"] != ";":
@@ -296,30 +313,30 @@ def sintaticoProgram():
         
     if erro:
         print("[ERRO] Compilação abortada na Passagem 1.")
-        return True
+        return True, None # <-- Modificado para retornar dupla (erro, ast)
 
     # Validações estruturais obrigatórias
     for nome_classe, classe_obj in descritor.classes.items():
         if nome_classe in ["Object", "IO", "Int", "Bool", "String"]: continue
         if descritor.buscarClasse(classe_obj.pai) is None:
             print(f"Erro Semântico: Classe '{nome_classe}' herda da classe indefinida '{classe_obj.pai}'.")
-            return True
+            return True, None
         visitados = set()
         atual = classe_obj
         while atual is not None:
             if atual.nome in visitados:
                 print(f"Erro Semântico: Ciclo de herança detectado em '{atual.nome}'.")
-                return True
+                return True, None
             visitados.add(atual.nome)
             atual = descritor.buscarClasse(atual.pai)
 
     classe_main = descritor.buscarClasse("Main")
     if not classe_main:
         print("Erro Semântico: A classe 'Main' não foi definida.")
-        return True
+        return True, None
     if not classe_main.buscarMetodoLocal("main"):
         print("Erro Semântico: O método 'main' não foi definido na classe 'Main'.")
-        return True
+        return True, None
 
     print("[INFO] Validando Tipagem Semântica e Escopos (Passagem 2)...")
     PASSO = 2
@@ -331,10 +348,15 @@ def sintaticoProgram():
     if hasattr(Lexico, 'prox_token'):
         Lexico.prox_token = None
     
+    nos_classes = [] # <-- Modificado para guardar as classes
     token = Lexico.lexico()
     while token["tipo"] != "EOF":
-        erro = sintaticoClass(token, ambiente_global)
+        erro, token, no_classe = sintaticoClass(token, ambiente_global)
         if erro: break
+        
+        if no_classe is not None:
+            nos_classes.append(no_classe)
+
         token = Lexico.lexico()
         if token["valor"] != ";":
             mensagemErro(token, ";")
@@ -344,7 +366,9 @@ def sintaticoProgram():
         
     if erro:
         print("[ERRO] Falha de validação semântica/sintática detectada na Passagem 2.")
-        return True
+        return True, None
         
     print("\n>>> SUCESSO! O código é 100% Válido em COOL <<<")
-    return False
+    # <-- Modificado: Retorna a árvore montada!
+    no_programa = AST.NoPrograma(nos_classes)
+    return False, no_programa

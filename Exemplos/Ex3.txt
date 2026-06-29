@@ -7,7 +7,7 @@ class Main inherits IO {
                     x <- x + 1
                 pool;
                 case x of
-                    a : Int => out_string("ok\n");
+                    a : Int => out_int(x);
                 esac;
             };
         }

@@ -1,0 +1,283 @@
+{
+  "functions": [
+    {
+      "name": "main",
+      "args": [],
+      "instrs": [
+        {
+          "op": "const",
+          "type": "bool",
+          "dest": "flag",
+          "value": true
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "var",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "char",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "avar",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v1",
+          "value": 29
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "num",
+          "args": [
+            "v1"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v2",
+          "value": 2
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "divisor",
+          "args": [
+            "v2"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v3",
+          "value": 1
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "is_prime",
+          "args": [
+            "v3"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v4",
+          "value": 2
+        },
+        {
+          "op": "div",
+          "type": "int",
+          "dest": "v5",
+          "args": [
+            "num",
+            "v4"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "limite",
+          "args": [
+            "v5"
+          ]
+        },
+        {
+          "label": "while_cond_1"
+        },
+        {
+          "op": "le",
+          "type": "bool",
+          "dest": "v6",
+          "args": [
+            "divisor",
+            "limite"
+          ]
+        },
+        {
+          "op": "br",
+          "args": [
+            "v6"
+          ],
+          "labels": [
+            "while_corpo_2",
+            "while_fim_3"
+          ]
+        },
+        {
+          "label": "while_corpo_2"
+        },
+        {
+          "op": "div",
+          "type": "int",
+          "dest": "v7",
+          "args": [
+            "num",
+            "divisor"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "q",
+          "args": [
+            "v7"
+          ]
+        },
+        {
+          "op": "mul",
+          "type": "int",
+          "dest": "v8",
+          "args": [
+            "q",
+            "divisor"
+          ]
+        },
+        {
+          "op": "eq",
+          "type": "bool",
+          "dest": "v9",
+          "args": [
+            "num",
+            "v8"
+          ]
+        },
+        {
+          "op": "br",
+          "args": [
+            "v9"
+          ],
+          "labels": [
+            "if_then_4",
+            "if_else_5"
+          ]
+        },
+        {
+          "label": "if_then_4"
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v11",
+          "value": 0
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "is_prime",
+          "args": [
+            "v11"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "v10",
+          "args": [
+            "is_prime"
+          ]
+        },
+        {
+          "op": "jmp",
+          "labels": [
+            "if_fim_6"
+          ]
+        },
+        {
+          "label": "if_else_5"
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v12",
+          "value": 0
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "v10",
+          "args": [
+            "v12"
+          ]
+        },
+        {
+          "op": "jmp",
+          "labels": [
+            "if_fim_6"
+          ]
+        },
+        {
+          "label": "if_fim_6"
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v13",
+          "value": 1
+        },
+        {
+          "op": "add",
+          "type": "int",
+          "dest": "v14",
+          "args": [
+            "divisor",
+            "v13"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "divisor",
+          "args": [
+            "v14"
+          ]
+        },
+        {
+          "op": "jmp",
+          "labels": [
+            "while_cond_1"
+          ]
+        },
+        {
+          "label": "while_fim_3"
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v15",
+          "value": 0
+        },
+        {
+          "op": "print",
+          "args": [
+            "is_prime"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v16",
+          "value": 0
+        },
+        {
+          "op": "ret",
+          "args": [
+            "v16"
+          ]
+        }
+      ],
+      "type": "int"
+    }
+  ]
+}

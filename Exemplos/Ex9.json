@@ -1,0 +1,200 @@
+{
+  "functions": [
+    {
+      "name": "main",
+      "args": [],
+      "instrs": [
+        {
+          "op": "const",
+          "type": "bool",
+          "dest": "flag",
+          "value": true
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "var",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "char",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "avar",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v1",
+          "value": 48
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "a",
+          "args": [
+            "v1"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v2",
+          "value": 18
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "b",
+          "args": [
+            "v2"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v3",
+          "value": 0
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "resto",
+          "args": [
+            "v3"
+          ]
+        },
+        {
+          "label": "while_cond_1"
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v4",
+          "value": 0
+        },
+        {
+          "op": "lt",
+          "type": "bool",
+          "dest": "v5",
+          "args": [
+            "v4",
+            "b"
+          ]
+        },
+        {
+          "op": "br",
+          "args": [
+            "v5"
+          ],
+          "labels": [
+            "while_corpo_2",
+            "while_fim_3"
+          ]
+        },
+        {
+          "label": "while_corpo_2"
+        },
+        {
+          "op": "div",
+          "type": "int",
+          "dest": "v6",
+          "args": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "q",
+          "args": [
+            "v6"
+          ]
+        },
+        {
+          "op": "mul",
+          "type": "int",
+          "dest": "v7",
+          "args": [
+            "q",
+            "b"
+          ]
+        },
+        {
+          "op": "sub",
+          "type": "int",
+          "dest": "v8",
+          "args": [
+            "a",
+            "v7"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "resto",
+          "args": [
+            "v8"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "a",
+          "args": [
+            "b"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "b",
+          "args": [
+            "resto"
+          ]
+        },
+        {
+          "op": "jmp",
+          "labels": [
+            "while_cond_1"
+          ]
+        },
+        {
+          "label": "while_fim_3"
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v9",
+          "value": 0
+        },
+        {
+          "op": "print",
+          "args": [
+            "a"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v10",
+          "value": 0
+        },
+        {
+          "op": "ret",
+          "args": [
+            "v10"
+          ]
+        }
+      ],
+      "type": "int"
+    }
+  ]
+}

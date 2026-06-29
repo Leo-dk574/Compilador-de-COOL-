@@ -1,0 +1,219 @@
+{
+  "functions": [
+    {
+      "name": "main",
+      "args": [],
+      "instrs": [
+        {
+          "op": "const",
+          "type": "bool",
+          "dest": "flag",
+          "value": true
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "var",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "char",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "avar",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v1",
+          "value": 10
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "n",
+          "args": [
+            "v1"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v2",
+          "value": 0
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "a",
+          "args": [
+            "v2"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v3",
+          "value": 1
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "b",
+          "args": [
+            "v3"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v4",
+          "value": 1
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "i",
+          "args": [
+            "v4"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v5",
+          "value": 0
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "temp",
+          "args": [
+            "v5"
+          ]
+        },
+        {
+          "label": "while_cond_1"
+        },
+        {
+          "op": "lt",
+          "type": "bool",
+          "dest": "v6",
+          "args": [
+            "i",
+            "n"
+          ]
+        },
+        {
+          "op": "br",
+          "args": [
+            "v6"
+          ],
+          "labels": [
+            "while_corpo_2",
+            "while_fim_3"
+          ]
+        },
+        {
+          "label": "while_corpo_2"
+        },
+        {
+          "op": "add",
+          "type": "int",
+          "dest": "v7",
+          "args": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "temp",
+          "args": [
+            "v7"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "a",
+          "args": [
+            "b"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "b",
+          "args": [
+            "temp"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v8",
+          "value": 1
+        },
+        {
+          "op": "add",
+          "type": "int",
+          "dest": "v9",
+          "args": [
+            "i",
+            "v8"
+          ]
+        },
+        {
+          "op": "id",
+          "type": "int",
+          "dest": "i",
+          "args": [
+            "v9"
+          ]
+        },
+        {
+          "op": "jmp",
+          "labels": [
+            "while_cond_1"
+          ]
+        },
+        {
+          "label": "while_fim_3"
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v10",
+          "value": 0
+        },
+        {
+          "op": "print",
+          "args": [
+            "b"
+          ]
+        },
+        {
+          "op": "const",
+          "type": "int",
+          "dest": "v11",
+          "value": 0
+        },
+        {
+          "op": "ret",
+          "args": [
+            "v11"
+          ]
+        }
+      ],
+      "type": "int"
+    }
+  ]
+}

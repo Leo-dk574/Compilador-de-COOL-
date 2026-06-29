@@ -1,4 +1,5 @@
 import Lexico
+import Bril.AST as AST
 
 def get_classe_contexto(ambiente):
     curr = ambiente
@@ -18,7 +19,6 @@ def eh_subtipo(tipo_A, tipo_B, ambiente=None):
     if tipo_A == tipo_B: return True
     if tipo_B == "Object": return True
 
-    # 100% Rigoroso, sem Wildcard/Coringa!
     import Sintatico
     descritor = Sintatico.descritor
     
@@ -30,489 +30,561 @@ def eh_subtipo(tipo_A, tipo_B, ambiente=None):
         
     return False
 
+def menor_ancestral_comum(tipo_A, tipo_B, ambiente):
+    if tipo_A == tipo_B: 
+        return tipo_A
+    
+    classe_atual = get_classe_contexto(ambiente)
+    if tipo_A == "SELF_TYPE": tipo_A = classe_atual
+    if tipo_B == "SELF_TYPE": tipo_B = classe_atual
+
+    import Sintatico
+    descritor = Sintatico.descritor
+
+    # Levanta todos os ancestrais do tipo A
+    ancestrais_A = [tipo_A]
+    atual = descritor.buscarClasse(tipo_A)
+    while atual is not None and atual.pai is not None:
+        ancestrais_A.append(atual.pai)
+        atual = descritor.buscarClasse(atual.pai)
+    if "Object" not in ancestrais_A:
+        ancestrais_A.append("Object")
+
+    # Sobe os ancestrais do tipo B até achar um em comum com A
+    atual_nome = tipo_B
+    atual = descritor.buscarClasse(tipo_B)
+    while atual_nome is not None:
+        if atual_nome in ancestrais_A:
+            return atual_nome
+        if atual is not None and atual.pai is not None:
+            atual_nome = atual.pai
+            atual = descritor.buscarClasse(atual.pai)
+        else:
+            break
+            
+    return "Object"
+
 def mensagemErro(token, token_esperado):
     print(f"Erro Sintático: Esperado '{token_esperado}' mas recebeu '{token['valor']}' do tipo {token['tipo']}")
 
 def sintaticoExpr(ambiente):
-    return ExprAtribuicao(ambiente)
+    return sintaticoAtrib(ambiente)
 
-def ExprAtribuicao(ambiente):
-    erro, token, tipo_dir = ExprNotLogical(ambiente)
-    if erro: return True, token, "Object"
+def sintaticoAtrib(ambiente):
+    erro, token, tipo_esq, no_esq = sintaticoLogico(ambiente)
+    if erro: return True, token, "Object", None
 
     proximo = Lexico.peek()
     if proximo["valor"] == "<-":
-        if token["tipo"] != "ID":
-            mensagemErro(token, "ID para atribuição")
-            return True, token, "Object"
-    
-        nome_id = token["valor"]
-        
-        tipo_id = ambiente.buscarPai(nome_id)
-        if tipo_id is None:
-            print(f"Erro Semântico: Variável '{nome_id}' não declarada neste escopo.")
-            return True, token, "Object"
-
-        Lexico.lexico() 
-        erro, token, tipo_expr = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
-
-        if not eh_subtipo(tipo_expr, tipo_id, ambiente):
-            print(f"Erro Semântico: Não é possível atribuir '{tipo_expr}' à variável '{nome_id}' (tipo esperado: '{tipo_id}')")
-            return True, token, "Object"
-
-        return False, token, tipo_expr
-
-    return False, token, tipo_dir
-
-def ExprNotLogical(ambiente):
-    proximo = Lexico.peek()
-    if proximo["valor"] == "not":
-        Lexico.lexico() 
-        erro, token, tipo_expr = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
-        
-        if tipo_expr != "Bool":
-            print(f"Erro Semântico: Operador 'not' espera tipo 'Bool', recebeu '{tipo_expr}'")
-            return True, token, "Object"
+        # Melhoria de segurança: Checa diretamente se a Árvore da esquerda é uma Variável
+        if not isinstance(no_esq, AST.NoVariavel):
+            print(f"Erro Sintático: O lado esquerdo da atribuição deve ser uma variável.")
+            return True, token, "Object", None
             
-        return False, token, "Bool"
-    return ExprComparacao(ambiente)
+        nome_id = no_esq.nome
+        tipo_var = ambiente.buscarPai(nome_id)
+        if not tipo_var:
+            print(f"Erro Semântico: Variável '{nome_id}' não declarada neste escopo.")
+            return True, token, "Object", None
 
-def ExprComparacao(ambiente):
-    erro, token, tipo_esq = ExprSomaSub(ambiente)
-    if erro: return True, token, "Object"
+        Lexico.lexico() # Consome a setinha "<-"
+        
+        erro, token_expr, tipo_expr, no_expr = sintaticoAtrib(ambiente)
+        if erro: return True, token_expr, "Object", None
+
+        if not eh_subtipo(tipo_expr, tipo_var, ambiente):
+            print(f"Erro Semântico: Tipo '{tipo_expr}' não pode ser atribuído a '{nome_id}' do tipo '{tipo_var}'.")
+            return True, token_expr, "Object", None
+
+        no_atrib = AST.NoAtribuicao(nome_id, no_expr)
+        return False, token_expr, tipo_expr, no_atrib
+
+    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token' em vez de 'proximo'
+
+def sintaticoLogico(ambiente):
+    token = Lexico.peek()
+    if token["tipo"] == "PR" and token["valor"] == "not":
+        Lexico.lexico()
+        erro, token, tipo, no_sub = sintaticoLogico(ambiente)
+        if erro: return True, token, "Object", None
+        if tipo != "Bool":
+            print(f"Erro Semântico: Operador 'not' espera Bool, mas recebeu '{tipo}'.")
+            return True, token, "Object", None
+        return False, token, "Bool", AST.NoNegacao(no_sub)
+    return sintaticoComp(ambiente)
+
+def sintaticoComp(ambiente):
+    erro, token, tipo_esq, no_esq = sintaticoSomaSub(ambiente)
+    if erro: return True, token, "Object", None
 
     proximo = Lexico.peek()
-    if proximo["valor"] in ["<", "<=", "="]:
+    if proximo["tipo"] == "Operador" and proximo["valor"] in ["<", "<=", "="]:
         op = proximo["valor"]
-        Lexico.lexico() 
-        
-        erro, token, tipo_dir = ExprSomaSub(ambiente)
-        if erro: return True, token, "Object"
+        Lexico.lexico()
+        erro, token, tipo_dir, no_dir = sintaticoSomaSub(ambiente)
+        if erro: return True, token, "Object", None
 
         if op in ["<", "<="]:
             if tipo_esq != "Int" or tipo_dir != "Int":
-                print(f"Erro Semântico: Operador '{op}' só pode ser aplicado entre inteiros.")
-                return True, token, "Object"
-        else: 
-            if tipo_esq in ["Int", "Bool", "String"] or tipo_dir in ["Int", "Bool", "String"]:
-                if tipo_esq != tipo_dir:
-                    print(f"Erro Semântico: Comparação ilícita (tipos básicos estáticos) entre '{tipo_esq}' e '{tipo_dir}'.")
-                    return True, token, "Object"
+                print(f"Erro Semântico: Operador '{op}' exige operandos do tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
+                return True, token, "Object", None
+        elif op == "=":
+            tipos_basicos = ["Int", "Bool", "String"]
+            if (tipo_esq in tipos_basicos or tipo_dir in tipos_basicos) and tipo_esq != tipo_dir:
+                print(f"Erro Semântico: Comparação '=' entre tipos básicos diferentes ('{tipo_esq}' e '{tipo_dir}').")
+                return True, token, "Object", None
 
-        return False, token, "Bool"
+        no_comp = AST.NoOperacao(op, no_esq, no_dir)
+        return False, token, "Bool", no_comp
 
-    return False, token, tipo_esq
+    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token'
 
-def ExprSomaSub(ambiente):
-    erro, token, tipo_esq = ExprMultDiv(ambiente)
-    if erro: return True, token, "Object"
+def sintaticoSomaSub(ambiente):
+    erro, token, tipo_esq, no_esq = sintaticoMultDiv(ambiente)
+    if erro: return True, token, "Object", None
 
-    proximo = Lexico.peek()
-    while proximo["valor"] in ["+", "-"]:
-        op = proximo["valor"]
-        Lexico.lexico() 
-        
-        erro, token, tipo_dir = ExprMultDiv(ambiente)
-        if erro: return True, token, "Object"
-        
-        if tipo_esq != "Int" or tipo_dir != "Int":
-            print(f"Erro Semântico: Operador '{op}' exige operandos 'Int'. Recebeu '{tipo_esq}' e '{tipo_dir}'.")
-            return True, token, "Object"
-            
-        tipo_esq = "Int" 
+    while True:
         proximo = Lexico.peek()
+        if proximo["tipo"] == "Operador" and proximo["valor"] in ["+", "-"]:
+            op = proximo["valor"]
+            Lexico.lexico()
+            erro, token, tipo_dir, no_dir = sintaticoMultDiv(ambiente)
+            if erro: return True, token, "Object", None
 
-    return False, token, tipo_esq
+            if tipo_esq != "Int" or tipo_dir != "Int":
+                print(f"Erro Semântico: Operador '{op}' exige tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
+                return True, token, "Object", None
 
-def ExprMultDiv(ambiente):
-    erro, token, tipo_esq = ExprIsvoidNeg(ambiente)
-    if erro: return True, token, "Object"
+            no_esq = AST.NoOperacao(op, no_esq, no_dir)
+            tipo_esq = "Int"
+        else:
+            break
+    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token'
 
-    proximo = Lexico.peek()
-    while proximo["valor"] in ["/", "*"]:
-        op = proximo["valor"]
-        Lexico.lexico() 
-        
-        erro, token, tipo_dir = ExprIsvoidNeg(ambiente)
-        if erro: return True, token, "Object"
-        
-        if tipo_esq != "Int" or tipo_dir != "Int":
-            print(f"Erro Semântico: Operador '{op}' exige operandos 'Int'.")
-            return True, token, "Object"
-            
-        tipo_esq = "Int"
+def sintaticoMultDiv(ambiente):
+    erro, token, tipo_esq, no_esq = sintaticoUnario(ambiente)
+    if erro: return True, token, "Object", None
+
+    while True:
         proximo = Lexico.peek()
+        if proximo["tipo"] == "Operador" and proximo["valor"] in ["*", "/"]:
+            op = proximo["valor"]
+            Lexico.lexico()
+            erro, token, tipo_dir, no_dir = sintaticoUnario(ambiente)
+            if erro: return True, token, "Object", None
 
-    return False, token, tipo_esq
+            if tipo_esq != "Int" or tipo_dir != "Int":
+                print(f"Erro Semântico: Operador '{op}' exige tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
+                return True, token, "Object", None
 
-def ExprIsvoidNeg(ambiente):
-    proximo = Lexico.peek()
-    if proximo["valor"] in ["isvoid", "~"]:
-        op = proximo["valor"]
-        Lexico.lexico() 
-        
-        erro, token, tipo_expr = ExprIsvoidNeg(ambiente)
-        if erro: return True, token, "Object"
-        
-        if op == "~":
-            if tipo_expr != "Int":
-                print(f"Erro Semântico: Negação '~' exige tipo 'Int', recebeu '{tipo_expr}'.")
-                return True, token, "Object"
-            return False, token, "Int"
-        
-        if op == "isvoid":
-            return False, token, "Bool"
+            no_esq = AST.NoOperacao(op, no_esq, no_dir)
+            tipo_esq = "Int"
+        else:
+            break
+    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token'
 
-    return ExprDispatch(ambiente)
+def sintaticoUnario(ambiente):
+    token = Lexico.peek()
+    if token["tipo"] == "Operador" and token["valor"] == "~":
+        Lexico.lexico()
+        erro, token, tipo, no_sub = sintaticoUnario(ambiente)
+        if erro: return True, token, "Object", None
+        if tipo != "Int":
+            print(f"Erro Semântico: Operador '~' exige Int, recebeu '{tipo}'.")
+            return True, token, "Object", None
+        return False, token, "Int", AST.NoInversao(no_sub)
 
-def ExprDispatch(ambiente):
-    erro, token, tipo_alvo = ExprAtomo(ambiente)
-    if erro: return True, token, "Object"
+    if token["tipo"] == "PR" and token["valor"] == "isvoid":
+        Lexico.lexico()
+        erro, token, tipo, no_sub = sintaticoUnario(ambiente)
+        if erro: return True, token, "Object", None
+        return False, token, "Bool", AST.NoIsVoid(no_sub)
 
-    proximo = Lexico.peek()
-    while proximo["valor"] in [".", "@", "("]:
+    return sintaticoDespacho(ambiente)
 
-        if proximo["valor"] == "@":
-            Lexico.lexico() 
+def sintaticoDespacho(ambiente):
+    erro, token, tipo_alvo, no_alvo = sintaticoTermo(ambiente)
+    if erro: return True, token, "Object", None
+
+    while True:
+        proximo = Lexico.peek()
+        if proximo["valor"] == ".":
+            Lexico.lexico()
+            token_id = Lexico.lexico()
+            if token_id["tipo"] != "ID":
+                mensagemErro(token_id, "ID")
+                return True, token_id, "Object", None
+
+            nome_metodo = token_id["valor"]
+
+            token_abre = Lexico.lexico()
+            if token_abre["valor"] != "(":
+                mensagemErro(token_abre, "(")
+                return True, token_abre, "Object", None
+
+            argumentos = []
+            nos_args = []
+            if Lexico.peek()["valor"] != ")":
+                while True:
+                    erro, token, tipo_arg, no_arg = sintaticoExpr(ambiente)
+                    if erro: return True, token, "Object", None
+                    argumentos.append(tipo_arg)
+                    nos_args.append(no_arg)
+
+                    if Lexico.peek()["valor"] == ",":
+                        Lexico.lexico()
+                    else:
+                        break
+
+            token_fecha = Lexico.lexico()
+            if token_fecha["valor"] != ")":
+                mensagemErro(token_fecha, ")")
+                return True, token_fecha, "Object", None
+
+            classe_contexto = tipo_alvo
+            if classe_contexto == "SELF_TYPE":
+                classe_contexto = get_classe_contexto(ambiente)
+
+            import Sintatico
+            descritor = Sintatico.descritor
+            c_obj = descritor.buscarClasse(classe_contexto)
+            if not c_obj:
+                print(f"Erro Semântico: Classe '{classe_contexto}' não encontrada no descritor.")
+                return True, token_fecha, "Object", None
+
+            metodo_obj = c_obj.buscarMetodoPai(nome_metodo, descritor)
+            if not metodo_obj:
+                print(f"Erro Semântico: Método '{nome_metodo}' não existe na classe '{classe_contexto}'.")
+                return True, token_fecha, "Object", None
+
+            if len(argumentos) != len(metodo_obj.parametros):
+                print(f"Erro Semântico: Método '{nome_metodo}' espera {len(metodo_obj.parametros)} args.")
+                return True, token_fecha, "Object", None
+
+            for i, (arg_rec, arg_esp) in enumerate(zip(argumentos, metodo_obj.parametros)):
+                if not eh_subtipo(arg_rec, arg_esp, ambiente):
+                    print(f"Erro Semântico: Argumento {i+1} do método '{nome_metodo}' esperava '{arg_esp}'.")
+                    return True, token_fecha, "Object", None
+
+            tipo_retorno = metodo_obj.tipo
+            if tipo_retorno == "SELF_TYPE":
+                tipo_retorno = tipo_alvo
+
+            no_alvo = AST.NoChamadaMetodo(no_alvo, nome_metodo, nos_args)
+            tipo_alvo = tipo_retorno
+
+        elif proximo["valor"] == "@":
+            Lexico.lexico()
             token_type = Lexico.lexico()
             if token_type["tipo"] != "TYPE":
                 mensagemErro(token_type, "TYPE")
-                return True, token_type, "Object"
-            tipo_alvo = token_type["valor"]
+                return True, token_type, "Object", None
 
-            proximo = Lexico.peek()
-            if proximo["valor"] != ".":
-                mensagemErro(proximo, ".")
-                return True, proximo, "Object"
+            tipo_estatico = token_type["valor"]
+            if not eh_subtipo(tipo_alvo, tipo_estatico, ambiente):
+                print(f"Erro Semântico: Tipo estático inválido.")
+                return True, token_type, "Object", None
 
-        if proximo["valor"] == ".":
-            Lexico.lexico() 
-            token_metodo = Lexico.lexico()
-            if token_metodo["tipo"] != "ID":
-                mensagemErro(token_metodo, "ID do método")
-                return True, token_metodo, "Object"
+            token_ponto = Lexico.lexico()
+            if token_ponto["valor"] != ".":
+                mensagemErro(token_ponto, ".")
+                return True, token_ponto, "Object", None
 
-            if Lexico.peek()["valor"] != "(":
-                mensagemErro(Lexico.peek(), "(")
-                return True, Lexico.peek(), "Object"
+            token_id = Lexico.lexico()
+            if token_id["tipo"] != "ID":
+                mensagemErro(token_id, "ID")
+                return True, token_id, "Object", None
 
-            erro, token_erro, tipos_args = validarArgumentosChamada(ambiente)
-            if erro: return True, token_erro, "Object"
-            
+            nome_metodo = token_id["valor"]
+
+            token_abre = Lexico.lexico()
+            if token_abre["valor"] != "(":
+                mensagemErro(token_abre, "(")
+                return True, token_abre, "Object", None
+
+            argumentos = []
+            nos_args = []
+            if Lexico.peek()["valor"] != ")":
+                while True:
+                    erro, token, tipo_arg, no_arg = sintaticoExpr(ambiente)
+                    if erro: return True, token, "Object", None
+                    argumentos.append(tipo_arg)
+                    nos_args.append(no_arg)
+
+                    if Lexico.peek()["valor"] == ",":
+                        Lexico.lexico()
+                    else:
+                        break
+
+            token_fecha = Lexico.lexico()
+            if token_fecha["valor"] != ")":
+                mensagemErro(token_fecha, ")")
+                return True, token_fecha, "Object", None
+
             import Sintatico
             descritor = Sintatico.descritor
-            
-            classe_real = tipo_alvo
-            if tipo_alvo == "SELF_TYPE":
-                classe_real = get_classe_contexto(ambiente)
-                
-            classe_obj = descritor.buscarClasse(classe_real)
-            if classe_obj is not None:
-                metodo = classe_obj.buscarMetodoPai(token_metodo["valor"], descritor)
-                if metodo is not None:
-                    if len(metodo.parametros) != len(tipos_args):
-                        print(f"Erro Semântico: '{token_metodo['valor']}' requer {len(metodo.parametros)} args, mas recebeu {len(tipos_args)}.")
-                        return True, token_metodo, "Object"
-                    
-                    for i, (t_esp, t_pass) in enumerate(zip(metodo.parametros, tipos_args)):
-                        if not eh_subtipo(t_pass, t_esp, ambiente):
-                            print(f"Erro Semântico: Arg {i+1} de '{token_metodo['valor']}' deve ser subtipo de '{t_esp}', mas recebeu '{t_pass}'.")
-                            return True, token_metodo, "Object"
+            c_obj = descritor.buscarClasse(tipo_estatico)
 
-                    tipo_alvo = classe_real if metodo.tipo == "SELF_TYPE" else metodo.tipo
-                else:
-                    print(f"Erro Semântico: Método '{token_metodo['valor']}' não existe em '{classe_real}'")
-                    return True, token_metodo, "Object"
-            else:
-                print(f"Erro Semântico: Tentativa de acessar método em classe indefinida '{classe_real}'.")
-                return True, token_metodo, "Object"
+            metodo_obj = c_obj.buscarMetodoPai(nome_metodo, descritor)
+            if not metodo_obj:
+                print(f"Erro Semântico: Método '{nome_metodo}' não existe estaticamente.")
+                return True, token_fecha, "Object", None
 
-        if proximo["valor"] == "(":
-            erro, token_erro, tipos_args = validarArgumentosChamada(ambiente)
-            if erro: return True, token_erro, "Object"
-            
-            nome_metodo = token["valor"]
-            import Sintatico
-            descritor = Sintatico.descritor
-            classe_real = get_classe_contexto(ambiente)
-                
-            classe_obj = descritor.buscarClasse(classe_real)
-            if classe_obj is not None:
-                metodo = classe_obj.buscarMetodoPai(nome_metodo, descritor)
-                if metodo is not None:
-                    if len(metodo.parametros) != len(tipos_args):
-                        print(f"Erro Semântico: '{nome_metodo}' requer {len(metodo.parametros)} args, recebeu {len(tipos_args)}.")
-                        return True, token_erro, "Object"
-                    
-                    for i, (t_esp, t_pass) in enumerate(zip(metodo.parametros, tipos_args)):
-                        if not eh_subtipo(t_pass, t_esp, ambiente):
-                            print(f"Erro Semântico: Arg {i+1} implícito de '{nome_metodo}' deve ser '{t_esp}', recebeu '{t_pass}'.")
-                            return True, token_erro, "Object"
+            tipo_retorno = metodo_obj.tipo
+            if tipo_retorno == "SELF_TYPE":
+                tipo_retorno = tipo_alvo
 
-                    tipo_alvo = classe_real if metodo.tipo == "SELF_TYPE" else metodo.tipo
-                else:
-                    print(f"Erro Semântico: Método implícito '{nome_metodo}' indefinido.")
-                    return True, token_erro, "Object"
-            else:
-                return True, token_erro, "Object"
+            no_alvo = AST.NoChamadaMetodo(no_alvo, nome_metodo, nos_args, tipo_estatico)
+            tipo_alvo = tipo_retorno
+        else:
+            break
 
-        proximo = Lexico.peek()
-            
-    return False, token, tipo_alvo
-        
-def validarArgumentosChamada(ambiente):
-    Lexico.lexico() # Consome "("
-    tipos_encontrados = []
-    
-    if Lexico.peek()["valor"] != ")": 
-        while True:
-            erro, t_erro, tipo_arg = sintaticoExpr(ambiente) 
-            if erro: return True, t_erro, []
-            tipos_encontrados.append(tipo_arg)
-            
-            if Lexico.peek()["valor"] == ",":
-                Lexico.lexico() 
-            else:
-                break 
-                
+    return False, token, tipo_alvo, no_alvo # Corrigido: retorna 'token'
+
+def sintaticoTermo(ambiente):
     token = Lexico.lexico()
-    if token["valor"] != ")":
-        mensagemErro(token, ")")
-        return True, token, []
-        
-    return False, token, tipos_encontrados
 
-def ExprAtomo(ambiente):
-    proximo = Lexico.peek()
+    if token["tipo"] == "Numero":
+        return False, token, "Int", AST.NoConstante("Int", int(token["valor"]))
 
-    if proximo["tipo"] == "ID":
-        token = Lexico.lexico()
+    if token["tipo"] == "String":
+        return False, token, "String", AST.NoConstante("String", token["valor"])
+
+    if token["tipo"] == "PR" and token["valor"] in ["true", "false"]:
+        val = True if token["valor"] == "true" else False
+        return False, token, "Bool", AST.NoConstante("Bool", val)
+
+    if token["tipo"] == "ID":
         nome_id = token["valor"]
         
-        if nome_id == "self":
-            return False, token, "SELF_TYPE"
+        if Lexico.peek()["valor"] == "(":
+            Lexico.lexico()
+            argumentos = []
+            nos_args = []
+            if Lexico.peek()["valor"] != ")":
+                while True:
+                    erro, token, tipo_arg, no_arg = sintaticoExpr(ambiente)
+                    if erro: return True, token, "Object", None
+                    argumentos.append(tipo_arg)
+                    nos_args.append(no_arg)
+                    if Lexico.peek()["valor"] == ",":
+                        Lexico.lexico()
+                    else:
+                        break
+
+            token_fecha = Lexico.lexico()
+            if token_fecha["valor"] != ")":
+                mensagemErro(token_fecha, ")")
+                return True, token_fecha, "Object", None
+
+            classe_atual = get_classe_contexto(ambiente)
+            import Sintatico
+            descritor = Sintatico.descritor
+            c_obj = descritor.buscarClasse(classe_atual)
             
-        tipo_encontrado = ambiente.buscarPai(nome_id)
-        if tipo_encontrado is None:
-            if Lexico.peek()["valor"] == "(":
-                return False, token, "Object" 
-            print(f"Erro Semântico: Identificador '{nome_id}' não definido neste escopo.")
-            return True, token, "Object"
-            
-        return False, token, tipo_encontrado
+            metodo_obj = c_obj.buscarMetodoPai(nome_id, descritor) if c_obj else None
+            if not metodo_obj:
+                print(f"Erro Semântico: Método implícito '{nome_id}' não existe.")
+                return True, token_fecha, "Object", None
 
-    if proximo["tipo"] == "Numero": return False, Lexico.lexico(), "Int"
-    if proximo["tipo"] == "String": return False, Lexico.lexico(), "String"
-    if proximo["valor"] in ["true", "false"]: return False, Lexico.lexico(), "Bool"
+            tipo_retorno = metodo_obj.tipo
+            if tipo_retorno == "SELF_TYPE":
+                tipo_retorno = "SELF_TYPE"
 
-    if proximo["valor"] == "(":
-        Lexico.lexico()  
-        erro, token, tipo_expr = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
-        token_fecha = Lexico.lexico()
-        if token_fecha["valor"] != ")":
-            mensagemErro(token_fecha, ")")
-            return True, token_fecha, "Object"
-        return False, token_fecha, tipo_expr
+            no_self = AST.NoVariavel("self")
+            return False, token_fecha, tipo_retorno, AST.NoChamadaMetodo(no_self, nome_id, nos_args)
 
-    if proximo["valor"] == "if":
-        Lexico.lexico() 
-        erro, token, tipo_cond = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
+        tipo_var = ambiente.buscarPai(nome_id)
+        if not tipo_var:
+            print(f"Erro Semântico: Variável '{nome_id}' não declarada neste escopo.")
+            return True, token, "Object", None
+        return False, token, tipo_var, AST.NoVariavel(nome_id)
+
+    if token["tipo"] == "PR" and token["valor"] == "if":
+        erro, token, tipo_cond, no_cond = sintaticoExpr(ambiente)
+        if erro: return True, token, "Object", None
         if tipo_cond != "Bool":
-            print(f"Erro Semântico: Condição do 'if' deve ser 'Bool', não '{tipo_cond}'.")
-            return True, token, "Object"
+            print(f"Erro Semântico: Condição do 'if' deve ser Bool, mas recebeu '{tipo_cond}'.")
+            return True, token, "Object", None
 
         token_then = Lexico.lexico()
         if token_then["valor"] != "then":
             mensagemErro(token_then, "then")
-            return True, token_then, "Object"
+            return True, token_then, "Object", None
 
-        erro, token, tipo_then = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
+        erro, token, tipo_then, no_then = sintaticoExpr(ambiente)
+        if erro: return True, token, "Object", None
 
         token_else = Lexico.lexico()
         if token_else["valor"] != "else":
             mensagemErro(token_else, "else")
-            return True, token_else, "Object"
+            return True, token_else, "Object", None
 
-        erro, token, tipo_else = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
+        erro, token, tipo_else, no_else = sintaticoExpr(ambiente)
+        if erro: return True, token, "Object", None
 
         token_fi = Lexico.lexico()
         if token_fi["valor"] != "fi":
             mensagemErro(token_fi, "fi")
-            return True, token_fi, "Object"
+            return True, token_fi, "Object", None
 
-        if eh_subtipo(tipo_then, tipo_else, ambiente):
-            tipo_retorno = tipo_else
-        elif eh_subtipo(tipo_else, tipo_then, ambiente):
-            tipo_retorno = tipo_then
-        else:
-            tipo_retorno = "Object"
-            
-        return False, token_fi, tipo_retorno
+        tipo_juncao = menor_ancestral_comum(tipo_then, tipo_else, ambiente)
 
-    if proximo["valor"] == "while":
-        Lexico.lexico()  
-        erro, token, tipo_cond = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
+        no_if = AST.NoSe(no_cond, no_then, no_else)
+        return False, token_fi, tipo_juncao, no_if
+
+    if token["tipo"] == "PR" and token["valor"] == "while":
+        erro, token, tipo_cond, no_cond = sintaticoExpr(ambiente)
+        if erro: return True, token, "Object", None
         if tipo_cond != "Bool":
-            print("Erro Semântico: Condição do 'while' deve ser 'Bool'.")
-            return True, token, "Object"
+            print(f"Erro Semântico: Condição do 'while' deve ser Bool.")
+            return True, token, "Object", None
 
         token_loop = Lexico.lexico()
         if token_loop["valor"] != "loop":
             mensagemErro(token_loop, "loop")
-            return True, token_loop, "Object"
+            return True, token_loop, "Object", None
 
-        erro, token, _ = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
+        erro, token, tipo_corpo, no_corpo = sintaticoExpr(ambiente)
+        if erro: return True, token, "Object", None
 
         token_pool = Lexico.lexico()
         if token_pool["valor"] != "pool":
             mensagemErro(token_pool, "pool")
-            return True, token_pool, "Object"
-        return False, token_pool, "Object"
+            return True, token_pool, "Object", None
 
-    if proximo["valor"] == "{":
-        Lexico.lexico()  
+        no_while = AST.NoWhile(no_cond, no_corpo)
+        return False, token_pool, "Object", no_while
+
+    if token["valor"] == "{":
+        bloco_nos = []
         tipo_bloco = "Object"
         while True:
-            erro, token, tipo_bloco = sintaticoExpr(ambiente)
-            if erro: return True, token, "Object"
+            erro, token, tipo_bloco, no_expr = sintaticoExpr(ambiente)
+            if erro: return True, token, "Object", None
+            bloco_nos.append(no_expr)
 
             token_pv = Lexico.lexico()
             if token_pv["valor"] != ";":
                 mensagemErro(token_pv, ";")
-                return True, token_pv, "Object"
+                return True, token_pv, "Object", None
 
             if Lexico.peek()["valor"] == "}":
                 break
 
         token_fecha = Lexico.lexico()
-        if token_fecha["valor"] != "}":
-            mensagemErro(token_fecha, "}")
-            return True, token_fecha, "Object"
+        return False, token_fecha, tipo_bloco, AST.NoBloco(bloco_nos)
 
-        return False, token_fecha, tipo_bloco
-
-    if proximo["valor"] == "new":
-        Lexico.lexico()  
-        token_type = Lexico.lexico()
-        if token_type["tipo"] != "TYPE":
-            mensagemErro(token_type, "TYPE")
-            return True, token_type, "Object"
-            
-        tipo = token_type["valor"]
-        import Sintatico
-        if tipo != "SELF_TYPE" and Sintatico.descritor.buscarClasse(tipo) is None:
-            print(f"Erro Semântico: Instanciação de classe indefinida '{tipo}'.")
-            return True, token_type, "Object"
-
-        return False, token_type, tipo
-
-    if proximo["valor"] == "let":
-        Lexico.lexico() 
+    if token["tipo"] == "PR" and token["valor"] == "let":
         from Semantico.Ambiente import Ambiente
         ambiente_let = Ambiente(ambiente)
+        ligacoes = []
 
         while True:
             token_id = Lexico.lexico()
             if token_id["tipo"] != "ID":
                 mensagemErro(token_id, "ID")
-                return True, token_id, "Object"
+                return True, token_id, "Object", None
+
+            nome_var = token_id["valor"]
+            if nome_var == "self":
+                print("Erro Semântico: 'self' não pode ser vinculado.")
+                return True, token_id, "Object", None
 
             token_dp = Lexico.lexico()
             if token_dp["valor"] != ":":
                 mensagemErro(token_dp, ":")
-                return True, token_dp, "Object"
+                return True, token_dp, "Object", None
 
             token_type = Lexico.lexico()
             if token_type["tipo"] != "TYPE":
                 mensagemErro(token_type, "TYPE")
-                return True, token_type, "Object"
+                return True, token_type, "Object", None
+            tipo_declarado = token_type["valor"]
 
-            nome_var = token_id["valor"]
-            tipo_var = token_type["valor"]
-            
-            import Sintatico
-            if tipo_var != "SELF_TYPE" and Sintatico.descritor.buscarClasse(tipo_var) is None:
-                print(f"Erro Semântico: Tipo indefinido '{tipo_var}' na declaração do let.")
-                return True, token_type, "Object"
-            
-            ambiente_let.addVariavel(nome_var, tipo_var)
-
+            no_init = None
             if Lexico.peek()["valor"] == "<-":
                 Lexico.lexico()
-                erro, token, tipo_inicializacao = sintaticoExpr(ambiente_let)
-                if erro: return True, token, "Object"
-                
-                if not eh_subtipo(tipo_inicializacao, tipo_var, ambiente_let):
-                    print(f"Erro Semântico: let '{nome_var}' não pode receber tipo '{tipo_inicializacao}'. Esperado '{tipo_var}'.")
-                    return True, token, "Object"
+                erro, token, tipo_init, no_init = sintaticoExpr(ambiente_let)
+                if erro: return True, token, "Object", None
+                if not eh_subtipo(tipo_init, tipo_declarado, ambiente_let):
+                    print(f"Erro Semântico: Inicialização inválida no let.")
+                    return True, token, "Object", None
+
+            ambiente_let.addVariavel(nome_var, tipo_declarado)
+            ligacoes.append((nome_var, tipo_declarado, no_init))
 
             if Lexico.peek()["valor"] == ",":
                 Lexico.lexico()
-                continue
             else:
                 break
 
         token_in = Lexico.lexico()
         if token_in["valor"] != "in":
             mensagemErro(token_in, "in")
-            return True, token_in, "Object"
+            return True, token_in, "Object", None
 
-        erro, token, tipo_corpo_let = sintaticoExpr(ambiente_let)
-        if erro: return True, token, "Object"
-        return False, token, tipo_corpo_let
+        erro, token, tipo_corpo, no_corpo = sintaticoExpr(ambiente_let)
+        if erro: return True, token, "Object", None
 
-    if proximo["valor"] == "case":
-        Lexico.lexico()  
-        erro, token, tipo_cond = sintaticoExpr(ambiente)
-        if erro: return True, token, "Object"
+        no_let = AST.NoLet(ligacoes, no_corpo)
+        return False, token, tipo_corpo, no_let
+
+    if token["tipo"] == "PR" and token["valor"] == "case":
+        erro, token, tipo_case, no_alvo = sintaticoExpr(ambiente)
+        if erro: return True, token, "Object", None
 
         token_of = Lexico.lexico()
         if token_of["valor"] != "of":
             mensagemErro(token_of, "of")
-            return True, token_of, "Object"
+            return True, token_of, "Object", None
 
         tipos_ramos = []
+        tipos_declarados_ramos = set()
+        ramos_ast = []
+
         from Semantico.Ambiente import Ambiente
         while True:
             token_id = Lexico.lexico()
             if token_id["tipo"] != "ID":
                 mensagemErro(token_id, "ID")
-                return True, token_id, "Object"
+                return True, token_id, "Object", None
+
+            nome_var = token_id["valor"]
 
             token_dp = Lexico.lexico()
             if token_dp["valor"] != ":":
                 mensagemErro(token_dp, ":")
-                return True, token_dp, "Object"
+                return True, token_dp, "Object", None
 
             token_type = Lexico.lexico()
             if token_type["tipo"] != "TYPE":
                 mensagemErro(token_type, "TYPE")
-                return True, token_type, "Object"
+                return True, token_type, "Object", None
+            tipo_ramo_decl = token_type["valor"]
+
+            if tipo_ramo_decl in tipos_declarados_ramos:
+                print(f"Erro Semântico: Tipo duplicado.")
+                return True, token_type, "Object", None
+            tipos_declarados_ramos.add(tipo_ramo_decl)
 
             token_seta = Lexico.lexico()
             if token_seta["valor"] != "=>":
                 mensagemErro(token_seta, "=>")
-                return True, token_seta, "Object"
+                return True, token_seta, "Object", None
 
             ambiente_ramo = Ambiente(ambiente)
-            ambiente_ramo.addVariavel(token_id["valor"], token_type["valor"])
+            ambiente_ramo.addVariavel(nome_var, tipo_ramo_decl)
 
-            erro, token, tipo_ramo = sintaticoExpr(ambiente_ramo)
-            if erro: return True, token, "Object"
-            tipos_ramos.append(tipo_ramo)
+            erro, token, tipo_expr_ramo, no_expr_ramo = sintaticoExpr(ambiente_ramo)
+            if erro: return True, token, "Object", None
+            tipos_ramos.append(tipo_expr_ramo)
+            ramos_ast.append((nome_var, tipo_ramo_decl, no_expr_ramo))
 
             token_pv = Lexico.lexico()
             if token_pv["valor"] != ";":
                 mensagemErro(token_pv, ";")
-                return True, token_pv, "Object"
+                return True, token_pv, "Object", None
 
             if Lexico.peek()["valor"] == "esac":
                 break
@@ -520,9 +592,35 @@ def ExprAtomo(ambiente):
         token_esac = Lexico.lexico()
         if token_esac["valor"] != "esac":
             mensagemErro(token_esac, "esac")
-            return True, token_esac, "Object"
+            return True, token_esac, "Object", None
 
-        return False, token_esac, tipos_ramos[0] if tipos_ramos else "Object"
+        import Sintatico
+        descritor = Sintatico.descritor
+        tipo_resultado = tipos_ramos[0]
+        for t in tipos_ramos[1:]:
+            tipo_resultado = menor_ancestral_comum(tipo_resultado, t, ambiente)
 
-    mensagemErro(proximo, "Expressão válida")
-    return True, proximo, "Object"
+        no_case = AST.NoCase(no_alvo, ramos_ast)
+        return False, token_esac, tipo_resultado, no_case
+
+    if token["tipo"] == "PR" and token["valor"] == "new":
+        token_type = Lexico.lexico()
+        if token_type["tipo"] != "TYPE":
+            mensagemErro(token_type, "TYPE")
+            return True, token_type, "Object", None
+
+        tipo_novo = token_type["valor"]
+        return False, token_type, tipo_novo, AST.NoNovo(tipo_novo)
+
+    if token["valor"] == "(":
+        erro, token, tipo, no_sub = sintaticoExpr(ambiente)
+        if erro: return True, token, "Object", None
+
+        token_fecha = Lexico.lexico()
+        if token_fecha["valor"] != ")":
+            mensagemErro(token_fecha, ")")
+            return True, token_fecha, "Object", None
+        return False, token_fecha, tipo, no_sub
+
+    mensagemErro(token, "Expressão Válida")
+    return True, token, "Object", None
