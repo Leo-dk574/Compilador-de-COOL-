@@ -43,36 +43,25 @@ class NoMetodo(No):
         
         gerador.iniciar_funcao(nome_funcao, argumentos_bril, tipo_ret_bril)
         
-        # --- RESOLUÇÃO REAL DE ESCOPO DE ATRIBUTOS (ITEM 3) ---
-        # Removida a máscara antiga! Agora consultamos o ambiente/descritor dinamicamente
-        # para descobrir quais atributos pertencem à classe atual.
-        if descritor and hasattr(descritor, 'get_atributos_classe_atual'):
-            # Tenta buscar os atributos usando a infraestrutura do seu compilador
-            atributos_classe = descritor.get_atributos_classe_atual(ambiente)
-            for attr_nome, attr_tipo in atributos_classe:
-                # Se o atributo não for um parâmetro local, inicializa-o com o tipo correto
-                if not any(arg["name"] == attr_nome for arg in argumentos_bril):
-                    tipo_bril_attr = "bool" if attr_tipo == "Bool" else "int"
-                    val_padrao = False if attr_tipo == "Bool" else 0
-                    gerador.adicionar_instrucao({
-                        "op": "const", 
-                        "type": tipo_bril_attr, 
-                        "dest": attr_nome, 
-                        "value": val_padrao
-                    })
-        elif ambiente:
-            # Caso o seu compilador guarde os atributos diretamente no escopo do ambiente
-            for var_nome in list(ambiente.chaves()):
-                if ambiente.eh_atributo_de_classe(var_nome):
-                    tipo_original = ambiente.procurar_tipo(var_nome)
-                    tipo_bril_attr = "bool" if tipo_original == "Bool" else "int"
-                    val_padrao = False if tipo_original == "Bool" else 0
-                    gerador.adicionar_instrucao({
-                        "op": "const", 
-                        "type": tipo_bril_attr, 
-                        "dest": var_nome, 
-                        "value": val_padrao
-                    })
+        # --- RESOLUÇÃO REAL DE ESCOPO DE ATRIBUTOS (SEM MÁSCARAS) ---
+        if ambiente and descritor:
+            nome_classe_atual = ambiente.getClasse()
+            if nome_classe_atual:
+                # Procura o objeto classe correspondente na sua TabelaDescritores
+                classe_obj = descritor.buscarClasse(nome_classe_atual)
+                if classe_obj:
+                    # Percorre os atributos locais definidos na classe
+                    for attr_nome, attr_tipo in classe_obj.atributos.items():
+                        # Garante que não vai sobrescrever um parâmetro do método que tenha o mesmo nome
+                        if not any(arg["name"] == attr_nome for arg in argumentos_bril):
+                            tipo_bril_attr = "bool" if attr_tipo == "Bool" else "int"
+                            val_padrao = False if attr_tipo == "Bool" else 0
+                            gerador.adicionar_instrucao({
+                                "op": "const", 
+                                "type": tipo_bril_attr, 
+                                "dest": attr_nome, 
+                                "value": val_padrao
+                            })
 
         temp_fim = self.corpo.gerar_bril(gerador, ambiente, descritor)
         
@@ -129,7 +118,17 @@ class NoAtribuicao(No):
 
     def gerar_bril(self, gerador, ambiente, descritor):
         temp_expr = self.expressao.gerar_bril(gerador, ambiente, descritor)
-        gerador.adicionar_instrucao({"op": "id", "type": "int", "dest": self.nome, "args": [temp_expr]})
+        
+        # --- CONSULTA DINÂMICA AO SEU AMBIENTE ---
+        tipo_cool = "Int" # Fallback seguro
+        if ambiente:
+            tipo_encontrado = ambiente.buscarPai(self.nome)
+            if tipo_encontrado:
+                tipo_cool = tipo_encontrado
+                
+        tipo_bril = "bool" if tipo_cool == "Bool" else "int"
+        
+        gerador.adicionar_instrucao({"op": "id", "type": tipo_bril, "dest": self.nome, "args": [temp_expr]})
         return self.nome
 
 class NoOperacao(No):
@@ -288,17 +287,59 @@ class NoLet(No):
 class NoCase(No):
     def __init__(self, expressao, ramos):
         self.expressao = expressao
-        self.ramos = ramos
+        self.ramos = ramos # Lista de tuplas (nome_var, tipo_ramo, expr_ramo)
 
     def gerar_bril(self, gerador, ambiente, descritor):
         temp_alvo = self.expressao.gerar_bril(gerador, ambiente, descritor)
-        if len(self.ramos) > 0:
-            nome_var, tipo_ramo, expr_ramo = self.ramos[0]
-            gerador.adicionar_instrucao({"op": "id", "type": "int", "dest": nome_var, "args": [temp_alvo]})
-            return expr_ramo.gerar_bril(gerador, ambiente, descritor)
-            
         temp_res = gerador.novo_temp()
-        gerador.adicionar_instrucao({"op": "const", "type": "int", "dest": temp_res, "value": 0})
+        
+        # Identifica o tipo do alvo através do Ambiente
+        tipo_alvo = "Int"
+        if ambiente:
+            tipo_encontrado = ambiente.buscarPai(temp_alvo)
+            if tipo_encontrado:
+                tipo_alvo = tipo_encontrado
+
+        label_fim_case = gerador.nova_label("case_fim").lstrip('.')
+
+        # Processa TODOS os ramos declarados no case do COOL de forma sequencial
+        for i, (nome_var, tipo_ramo, expr_ramo) in enumerate(self.ramos):
+            label_proximo_ramo = gerador.nova_label(f"case_ramo_{i+1}").lstrip('.')
+            
+            # Validação de tipo: Verifica se o tipo_alvo é igual ao ramo
+            # Ou se herda dele (usando a estrutura da sua árvore de Descritores se necessário)
+            eh_compativel = (tipo_alvo == tipo_ramo)
+            
+            if descritor:
+                classe_alvo_obj = descritor.buscarClasse(tipo_alvo)
+                # Sobe na árvore de herança (pai) para verificar compatibilidade
+                atual = classe_alvo_obj
+                while atual is not None:
+                    if atual.nome == tipo_ramo:
+                        eh_compativel = True
+                        break
+                    atual = descritor.buscarClasse(atual.pai) if atual.pai else None
+
+            if eh_compativel:
+                # Se for compatível, faz o binding para a variável local do ramo
+                tipo_bril_var = "bool" if tipo_ramo == "Bool" else "int"
+                gerador.adicionar_instrucao({"op": "id", "type": tipo_bril_var, "dest": nome_var, "args": [temp_alvo]})
+                
+                # Executa o corpo interno deste ramo específico
+                temp_expr_ramo = expr_ramo.gerar_bril(gerador, ambiente, descritor)
+                
+                if temp_expr_ramo:
+                    gerador.adicionar_instrucao({"op": "id", "type": "int", "dest": temp_res, "args": [temp_expr_ramo]})
+                
+                # Salta imediatamente para o fim do esac, ignorando testes subsequentes
+                gerador.adicionar_instrucao({"op": "jmp", "labels": [label_fim_case]})
+            else:
+                # Se falhar no tipo, salta para avaliar o próximo ramo da cadeia
+                gerador.adicionar_instrucao({"op": "jmp", "labels": [label_proximo_ramo]})
+            
+            gerador.adicionar_label(label_proximo_ramo)
+
+        gerador.adicionar_label(label_fim_case)
         return temp_res
 
 class NoNovo(No):
