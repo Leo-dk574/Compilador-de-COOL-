@@ -27,7 +27,7 @@ class NoClasse(No):
 class NoMetodo(No):
     def __init__(self, nome, parametros, tipo_retorno, corpo):
         self.nome = nome
-        self.parametros = parametros  # Lista de tuplas (nome, tipo)
+        self.parametros = parametros 
         self.tipo_retorno = tipo_retorno
         self.corpo = corpo
 
@@ -43,14 +43,11 @@ class NoMetodo(No):
         
         gerador.iniciar_funcao(nome_funcao, argumentos_bril, tipo_ret_bril)
         
-        # --- RESOLUÇÃO REAL DE ESCOPO DE ATRIBUTOS (SEM MÁSCARAS) ---
         if ambiente and descritor:
             nome_classe_atual = ambiente.getClasse()
             if nome_classe_atual:
-                # Procura o objeto classe correspondente na sua TabelaDescritores
                 classe_obj = descritor.buscarClasse(nome_classe_atual)
                 if classe_obj:
-                    # Percorre os atributos locais definidos na classe
                     for attr_nome, attr_tipo in classe_obj.atributos.items():
                         # Garante que não vai sobrescrever um parâmetro do método que tenha o mesmo nome
                         if not any(arg["name"] == attr_nome for arg in argumentos_bril):
@@ -119,7 +116,6 @@ class NoAtribuicao(No):
     def gerar_bril(self, gerador, ambiente, descritor):
         temp_expr = self.expressao.gerar_bril(gerador, ambiente, descritor)
         
-        # --- CONSULTA DINÂMICA AO SEU AMBIENTE ---
         tipo_cool = "Int" # Fallback seguro
         if ambiente:
             tipo_encontrado = ambiente.buscarPai(self.nome)
@@ -293,7 +289,6 @@ class NoCase(No):
         temp_alvo = self.expressao.gerar_bril(gerador, ambiente, descritor)
         temp_res = gerador.novo_temp()
         
-        # Identifica o tipo do alvo através do Ambiente
         tipo_alvo = "Int"
         if ambiente:
             tipo_encontrado = ambiente.buscarPai(temp_alvo)
@@ -306,13 +301,11 @@ class NoCase(No):
         for i, (nome_var, tipo_ramo, expr_ramo) in enumerate(self.ramos):
             label_proximo_ramo = gerador.nova_label(f"case_ramo_{i+1}").lstrip('.')
             
-            # Validação de tipo: Verifica se o tipo_alvo é igual ao ramo
-            # Ou se herda dele (usando a estrutura da sua árvore de Descritores se necessário)
+            # Validação de tipo: Verifica se o tipo_alvo é igual ao ramo ou se herda dele
             eh_compativel = (tipo_alvo == tipo_ramo)
             
             if descritor:
                 classe_alvo_obj = descritor.buscarClasse(tipo_alvo)
-                # Sobe na árvore de herança (pai) para verificar compatibilidade
                 atual = classe_alvo_obj
                 while atual is not None:
                     if atual.nome == tipo_ramo:
@@ -321,20 +314,16 @@ class NoCase(No):
                     atual = descritor.buscarClasse(atual.pai) if atual.pai else None
 
             if eh_compativel:
-                # Se for compatível, faz o binding para a variável local do ramo
                 tipo_bril_var = "bool" if tipo_ramo == "Bool" else "int"
                 gerador.adicionar_instrucao({"op": "id", "type": tipo_bril_var, "dest": nome_var, "args": [temp_alvo]})
                 
-                # Executa o corpo interno deste ramo específico
                 temp_expr_ramo = expr_ramo.gerar_bril(gerador, ambiente, descritor)
                 
                 if temp_expr_ramo:
                     gerador.adicionar_instrucao({"op": "id", "type": "int", "dest": temp_res, "args": [temp_expr_ramo]})
                 
-                # Salta imediatamente para o fim do esac, ignorando testes subsequentes
                 gerador.adicionar_instrucao({"op": "jmp", "labels": [label_fim_case]})
             else:
-                # Se falhar no tipo, salta para avaliar o próximo ramo da cadeia
                 gerador.adicionar_instrucao({"op": "jmp", "labels": [label_proximo_ramo]})
             
             gerador.adicionar_label(label_proximo_ramo)
@@ -359,7 +348,6 @@ class NoChamadaMetodo(No):
         self.tipo_estatico = tipo_estatico
 
     def gerar_bril(self, gerador, ambiente, descritor):
-        # Avalia o alvo da chamada (ex: o objeto 'm' em m.fatorial(5))
         if self.alvo:
             self.alvo.gerar_bril(gerador, ambiente, descritor)
         
@@ -379,7 +367,6 @@ class NoChamadaMetodo(No):
             gerador.adicionar_instrucao({"op": "const", "type": "int", "dest": temp_res, "value": 0})
             gerador.adicionar_instrucao({"op": "print", "args": [temp_res]})
         else:
-            # --- CORREÇÃO: CHAMADA DE FUNÇÃO REAL NO BRIL ---
             # Como o BRIL nativo é procedural, invocamos a função pelo nome do método.
             gerador.adicionar_instrucao({
                 "op": "call",

@@ -43,7 +43,6 @@ class GeradorBRIL:
     def adicionar_label(self, label_nome):
         """Adiciona uma label de destino à sequência de instruções atual."""
         if self.funcao_atual:
-            # O BRIL JSON espera a label sem o caractere '.' inicial na chave "label"
             self.funcao_atual["instrs"].append({"label": label_nome.lstrip('.')})
 
     def mapear_tipo(self, tipo_cool):

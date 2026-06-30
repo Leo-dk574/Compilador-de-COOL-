@@ -41,7 +41,6 @@ def menor_ancestral_comum(tipo_A, tipo_B, ambiente):
     import Sintatico
     descritor = Sintatico.descritor
 
-    # Levanta todos os ancestrais do tipo A
     ancestrais_A = [tipo_A]
     atual = descritor.buscarClasse(tipo_A)
     while atual is not None and atual.pai is not None:
@@ -50,7 +49,6 @@ def menor_ancestral_comum(tipo_A, tipo_B, ambiente):
     if "Object" not in ancestrais_A:
         ancestrais_A.append("Object")
 
-    # Sobe os ancestrais do tipo B até achar um em comum com A
     atual_nome = tipo_B
     atual = descritor.buscarClasse(tipo_B)
     while atual_nome is not None:
@@ -65,7 +63,11 @@ def menor_ancestral_comum(tipo_A, tipo_B, ambiente):
     return "Object"
 
 def mensagemErro(token, token_esperado):
-    print(f"Erro Sintático: Esperado '{token_esperado}' mas recebeu '{token['valor']}' do tipo {token['tipo']}")
+    linha = getattr(Lexico, "num_linha", "?")
+    print(f"Erro Sintático (Linha {linha}): Esperado '{token_esperado}' mas recebeu '{token['valor']}' do tipo '{token['tipo']}'")
+
+def linhaErro():
+    return getattr(Lexico, "num_linha", "?")
 
 def sintaticoExpr(ambiente):
     return sintaticoAtrib(ambiente)
@@ -76,30 +78,29 @@ def sintaticoAtrib(ambiente):
 
     proximo = Lexico.peek()
     if proximo["valor"] == "<-":
-        # Melhoria de segurança: Checa diretamente se a Árvore da esquerda é uma Variável
         if not isinstance(no_esq, AST.NoVariavel):
-            print(f"Erro Sintático: O lado esquerdo da atribuição deve ser uma variável.")
+            print(f"Erro Sintático (Linha {linhaErro()}): O lado esquerdo da atribuição deve ser uma variável.")
             return True, token, "Object", None
             
         nome_id = no_esq.nome
         tipo_var = ambiente.buscarPai(nome_id)
         if not tipo_var:
-            print(f"Erro Semântico: Variável '{nome_id}' não declarada neste escopo.")
+            print(f"Erro Semântico (Linha {linhaErro()}): Variável '{nome_id}' não declarada neste escopo.")
             return True, token, "Object", None
 
-        Lexico.lexico() # Consome a setinha "<-"
+        Lexico.lexico()
         
         erro, token_expr, tipo_expr, no_expr = sintaticoAtrib(ambiente)
         if erro: return True, token_expr, "Object", None
 
         if not eh_subtipo(tipo_expr, tipo_var, ambiente):
-            print(f"Erro Semântico: Tipo '{tipo_expr}' não pode ser atribuído a '{nome_id}' do tipo '{tipo_var}'.")
+            print(f"Erro Semântico (Linha {linhaErro()}): Tipo '{tipo_expr}' não pode ser atribuído a '{nome_id}' do tipo '{tipo_var}'.")
             return True, token_expr, "Object", None
 
         no_atrib = AST.NoAtribuicao(nome_id, no_expr)
         return False, token_expr, tipo_expr, no_atrib
 
-    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token' em vez de 'proximo'
+    return False, token, tipo_esq, no_esq
 
 def sintaticoLogico(ambiente):
     token = Lexico.peek()
@@ -108,7 +109,7 @@ def sintaticoLogico(ambiente):
         erro, token, tipo, no_sub = sintaticoLogico(ambiente)
         if erro: return True, token, "Object", None
         if tipo != "Bool":
-            print(f"Erro Semântico: Operador 'not' espera Bool, mas recebeu '{tipo}'.")
+            print(f"Erro Semântico (Linha {linhaErro()}): Operador 'not' espera Bool, mas recebeu '{tipo}'.")
             return True, token, "Object", None
         return False, token, "Bool", AST.NoNegacao(no_sub)
     return sintaticoComp(ambiente)
@@ -126,18 +127,18 @@ def sintaticoComp(ambiente):
 
         if op in ["<", "<="]:
             if tipo_esq != "Int" or tipo_dir != "Int":
-                print(f"Erro Semântico: Operador '{op}' exige operandos do tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Operador '{op}' exige operandos do tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
                 return True, token, "Object", None
         elif op == "=":
             tipos_basicos = ["Int", "Bool", "String"]
             if (tipo_esq in tipos_basicos or tipo_dir in tipos_basicos) and tipo_esq != tipo_dir:
-                print(f"Erro Semântico: Comparação '=' entre tipos básicos diferentes ('{tipo_esq}' e '{tipo_dir}').")
+                print(f"Erro Semântico (Linha {linhaErro()}): Comparação '=' entre tipos básicos diferentes ('{tipo_esq}' e '{tipo_dir}').")
                 return True, token, "Object", None
 
         no_comp = AST.NoOperacao(op, no_esq, no_dir)
         return False, token, "Bool", no_comp
 
-    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token'
+    return False, token, tipo_esq, no_esq
 
 def sintaticoSomaSub(ambiente):
     erro, token, tipo_esq, no_esq = sintaticoMultDiv(ambiente)
@@ -152,14 +153,14 @@ def sintaticoSomaSub(ambiente):
             if erro: return True, token, "Object", None
 
             if tipo_esq != "Int" or tipo_dir != "Int":
-                print(f"Erro Semântico: Operador '{op}' exige tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Operador '{op}' exige tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
                 return True, token, "Object", None
 
             no_esq = AST.NoOperacao(op, no_esq, no_dir)
             tipo_esq = "Int"
         else:
             break
-    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token'
+    return False, token, tipo_esq, no_esq
 
 def sintaticoMultDiv(ambiente):
     erro, token, tipo_esq, no_esq = sintaticoUnario(ambiente)
@@ -174,14 +175,14 @@ def sintaticoMultDiv(ambiente):
             if erro: return True, token, "Object", None
 
             if tipo_esq != "Int" or tipo_dir != "Int":
-                print(f"Erro Semântico: Operador '{op}' exige tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Operador '{op}' exige tipo Int, recebeu '{tipo_esq}' e '{tipo_dir}'.")
                 return True, token, "Object", None
 
             no_esq = AST.NoOperacao(op, no_esq, no_dir)
             tipo_esq = "Int"
         else:
             break
-    return False, token, tipo_esq, no_esq # Corrigido: retorna 'token'
+    return False, token, tipo_esq, no_esq
 
 def sintaticoUnario(ambiente):
     token = Lexico.peek()
@@ -190,7 +191,7 @@ def sintaticoUnario(ambiente):
         erro, token, tipo, no_sub = sintaticoUnario(ambiente)
         if erro: return True, token, "Object", None
         if tipo != "Int":
-            print(f"Erro Semântico: Operador '~' exige Int, recebeu '{tipo}'.")
+            print(f"Erro Semântico (Linha {linhaErro()}): Operador '~' exige Int, recebeu '{tipo}'.")
             return True, token, "Object", None
         return False, token, "Int", AST.NoInversao(no_sub)
 
@@ -249,21 +250,21 @@ def sintaticoDespacho(ambiente):
             descritor = Sintatico.descritor
             c_obj = descritor.buscarClasse(classe_contexto)
             if not c_obj:
-                print(f"Erro Semântico: Classe '{classe_contexto}' não encontrada no descritor.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Classe '{classe_contexto}' não encontrada no descritor.")
                 return True, token_fecha, "Object", None
 
             metodo_obj = c_obj.buscarMetodoPai(nome_metodo, descritor)
             if not metodo_obj:
-                print(f"Erro Semântico: Método '{nome_metodo}' não existe na classe '{classe_contexto}'.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Método '{nome_metodo}' não existe na classe '{classe_contexto}'.")
                 return True, token_fecha, "Object", None
 
             if len(argumentos) != len(metodo_obj.parametros):
-                print(f"Erro Semântico: Método '{nome_metodo}' espera {len(metodo_obj.parametros)} args.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Método '{nome_metodo}' espera {len(metodo_obj.parametros)} args.")
                 return True, token_fecha, "Object", None
 
             for i, (arg_rec, arg_esp) in enumerate(zip(argumentos, metodo_obj.parametros)):
                 if not eh_subtipo(arg_rec, arg_esp, ambiente):
-                    print(f"Erro Semântico: Argumento {i+1} do método '{nome_metodo}' esperava '{arg_esp}'.")
+                    print(f"Erro Semântico (Linha {linhaErro()}): Argumento {i+1} do método '{nome_metodo}' esperava '{arg_esp}'.")
                     return True, token_fecha, "Object", None
 
             tipo_retorno = metodo_obj.tipo
@@ -282,7 +283,7 @@ def sintaticoDespacho(ambiente):
 
             tipo_estatico = token_type["valor"]
             if not eh_subtipo(tipo_alvo, tipo_estatico, ambiente):
-                print(f"Erro Semântico: Tipo estático inválido.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Tipo estático inválido.")
                 return True, token_type, "Object", None
 
             token_ponto = Lexico.lexico()
@@ -327,7 +328,7 @@ def sintaticoDespacho(ambiente):
 
             metodo_obj = c_obj.buscarMetodoPai(nome_metodo, descritor)
             if not metodo_obj:
-                print(f"Erro Semântico: Método '{nome_metodo}' não existe estaticamente.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Método '{nome_metodo}' não existe estaticamente.")
                 return True, token_fecha, "Object", None
 
             tipo_retorno = metodo_obj.tipo
@@ -339,7 +340,7 @@ def sintaticoDespacho(ambiente):
         else:
             break
 
-    return False, token, tipo_alvo, no_alvo # Corrigido: retorna 'token'
+    return False, token, tipo_alvo, no_alvo
 
 def sintaticoTermo(ambiente):
     token = Lexico.lexico()
@@ -384,7 +385,7 @@ def sintaticoTermo(ambiente):
             
             metodo_obj = c_obj.buscarMetodoPai(nome_id, descritor) if c_obj else None
             if not metodo_obj:
-                print(f"Erro Semântico: Método implícito '{nome_id}' não existe.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Método implícito '{nome_id}' não existe.")
                 return True, token_fecha, "Object", None
 
             tipo_retorno = metodo_obj.tipo
@@ -396,7 +397,7 @@ def sintaticoTermo(ambiente):
 
         tipo_var = ambiente.buscarPai(nome_id)
         if not tipo_var:
-            print(f"Erro Semântico: Variável '{nome_id}' não declarada neste escopo.")
+            print(f"Erro Semântico (Linha {linhaErro()}): Variável '{nome_id}' não declarada neste escopo.")
             return True, token, "Object", None
         return False, token, tipo_var, AST.NoVariavel(nome_id)
 
@@ -404,7 +405,7 @@ def sintaticoTermo(ambiente):
         erro, token, tipo_cond, no_cond = sintaticoExpr(ambiente)
         if erro: return True, token, "Object", None
         if tipo_cond != "Bool":
-            print(f"Erro Semântico: Condição do 'if' deve ser Bool, mas recebeu '{tipo_cond}'.")
+            print(f"Erro Semântico (Linha {linhaErro()}): Condição do 'if' deve ser Bool, mas recebeu '{tipo_cond}'.")
             return True, token, "Object", None
 
         token_then = Lexico.lexico()
@@ -437,7 +438,7 @@ def sintaticoTermo(ambiente):
         erro, token, tipo_cond, no_cond = sintaticoExpr(ambiente)
         if erro: return True, token, "Object", None
         if tipo_cond != "Bool":
-            print(f"Erro Semântico: Condição do 'while' deve ser Bool.")
+            print(f"Erro Semântico (Linha {linhaErro()}): Condição do 'while' deve ser Bool.")
             return True, token, "Object", None
 
         token_loop = Lexico.lexico()
@@ -488,7 +489,7 @@ def sintaticoTermo(ambiente):
 
             nome_var = token_id["valor"]
             if nome_var == "self":
-                print("Erro Semântico: 'self' não pode ser vinculado.")
+                print("Erro Semântico (Linha {linhaErro()}): 'self' não pode ser vinculado.")
                 return True, token_id, "Object", None
 
             token_dp = Lexico.lexico()
@@ -508,7 +509,7 @@ def sintaticoTermo(ambiente):
                 erro, token, tipo_init, no_init = sintaticoExpr(ambiente_let)
                 if erro: return True, token, "Object", None
                 if not eh_subtipo(tipo_init, tipo_declarado, ambiente_let):
-                    print(f"Erro Semântico: Inicialização inválida no let.")
+                    print(f"Erro Semântico (Linha {linhaErro()}): Inicialização inválida no let.")
                     return True, token, "Object", None
 
             ambiente_let.addVariavel(nome_var, tipo_declarado)
@@ -564,7 +565,7 @@ def sintaticoTermo(ambiente):
             tipo_ramo_decl = token_type["valor"]
 
             if tipo_ramo_decl in tipos_declarados_ramos:
-                print(f"Erro Semântico: Tipo duplicado.")
+                print(f"Erro Semântico (Linha {linhaErro()}): Tipo duplicado.")
                 return True, token_type, "Object", None
             tipos_declarados_ramos.add(tipo_ramo_decl)
 

@@ -12,7 +12,7 @@ def arquivoOpen(nome):
     c = f.read(1)
 
 def tipador(palavra):
-    print(palavra)
+    #print(palavra)
     token = {"tipo": "Tipo", "valor": palavra}
     if palavra == "Fim do Arquivo":
         token["tipo"] = "EOF"
